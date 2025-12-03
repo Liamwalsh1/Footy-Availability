@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Footy Availability</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 1.5rem;
+      background: #f5f5f5;
+    }
+    h1, h2 {
+      margin-top: 0;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+      gap: 1rem;
+      align-items: flex-start;
+    }
+    .card {
+      background: white;
+      border-radius: 12px;
+      padding: 1rem;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+      margin-bottom: 1rem;
+    }
+    label {
+      display: block;
+      font-size: 0.9rem;
+      margin-bottom: 0.25rem;
+      font-weight: 500;
+    }
+    input, select {
+      width: 100%;
+      padding: 0.4rem 0.5rem;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+      box-sizing: border-box;
+      margin-bottom: 0.6rem;
+      font-size: 0.9rem;
+    }
+    button {
+      border: none;
+      border-radius: 999px;
+      padding: 0.45rem 0.9rem;
+      font-size: 0.9rem;
+      cursor: pointer;
+      background: #111827;
+      color: white;
+    }
+    button.secondary {
+      background: #e5e7eb;
+      color: #111827;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      margin-right: 0.25rem;
+    }
+    .pill.yes { background:#dcfce7; }
+    .pill.no { background:#fee2e2; }
+    .pill.maybe { background:#fef9c3; }
+    .event-list {
+      max-height: 400px;
+      overflow-y: auto;
+    }
+    .event-item {
+      border-bottom: 1px solid #e5e7eb;
+      padding: 0.5rem 0;
+      cursor: pointer;
+    }
+    .event-item.active {
+      background:#eef2ff;
+      border-radius: 8px;
+      padding: 0.5rem;
+    }
+    .players-list {
+      margin-top: 0.5rem;
+    }
+    .player-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.25rem 0;
+      border-bottom: 1px dashed #eee;
+      font-size: 0.9rem;
+    }
+    .player-name {
+      flex: 1;
+    }
+    .availability-buttons button {
+      margin-left: 0.25rem;
+      font-size: 0.75rem;
+      padding: 0.25rem 0.6rem;
+    }
+    .small {
+      font-size: 0.8rem;
+      color: #6b7280;
+    }
+    .summary {
+      font-size: 0.85rem;
+      margin-top: 0.5rem;
+    }
+  </style>
+</head>
+<body>
+  <h1>Team Availability</h1>
+  <p class="small">Track who can play for each match. (Demo version – data is stored only in this browser.)</p>
+
+  <div class="layout">
+    <div>
+      <div class="card">
+        <h2>Create event</h2>
+        <label for="event-title">Title</label>
+        <input id="event-title" placeholder="5-a-side Friday Night" />
+        <label for="event-date">Date &amp; time</label>
+        <input id="event-date" type="datetime-local" />
+        <label for="event-location">Location</label>
+        <input id="event-location" placeholder="Company pitch" />
+        <button id="add-event-btn">Add event</button>
+      </div>
+
+      <div class="card">
+        <h2>Add player</h2>
+        <label for="player-name">Name</label>
+        <input id="player-name" placeholder="Jane Doe" />
+        <button id="add-player-btn">Add player</button>
+      </div>
+
+      <div class="card">
+        <h2>Events</h2>
+        <div class="event-list" id="event-list"></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card" id="event-detail">
+        <h2>Event details</h2>
+        <p class="small">Select an event on the left.</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "team_availability_v1";
+
+    const state = {
+      players: [],
+      events: [],
+      responses: {}, // {eventId: {playerId: "YES"|"NO"|"MAYBE"}}
+      selectedEventId: null
+    };
+
+    function loadState() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw);
+        Object.assign(state, parsed);
+      } catch (e) {
+        console.error("Failed to parse state", e);
+      }
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function uid() {
+      return Math.random().toString(36).slice(2);
+    }
+
+    function render() {
+      renderEventsList();
+      renderEventDetail();
+    }
+
+    function renderEventsList() {
+      const container = document.getElementById("event-list");
+      container.innerHTML = "";
+      if (state.events.length === 0) {
+        container.innerHTML = "<p class='small'>No events yet.</p>";
+        return;
+      }
+      state.events
+        .slice()
+        .sort((a, b) => new Date(a.date) - new Date(b.date))
+        .forEach(event => {
+          const wrapper = document.createElement("div");
+          wrapper.className = "event-item" + (event.id === state.selectedEventId ? " active" : "");
+          wrapper.onclick = () => {
+            state.selectedEventId = event.id;
+            saveState();
+            render();
+          };
+
+          const dateStr = event.date ? new Date(event.date).toLocaleString() : "No date";
+          const resp = state.responses[event.id] || {};
+          const yesCount = Object.values(resp).filter(v => v === "YES").length;
+          const noCount = Object.values(resp).filter(v => v === "NO").length;
+          const maybeCount = Object.values(resp).filter(v => v === "MAYBE").length;
+
+          wrapper.innerHTML = `
+            <div><strong>${event.title || "Untitled event"}</strong></div>
+            <div class="small">${dateStr} @ ${event.location || ""}</div>
+            <div class="summary">
+              <span class="pill yes">✅ ${yesCount} in</span>
+              <span class="pill no">❌ ${noCount} out</span>
+              <span class="pill maybe">❓ ${maybeCount} maybe</span>
+            </div>
+          `;
+          container.appendChild(wrapper);
+        });
+    }
+
+    function renderEventDetail() {
+      const container = document.getElementById("event-detail");
+      const event = state.events.find(e => e.id === state.selectedEventId);
+      if (!event) {
+        container.innerHTML = `
+          <h2>Event details</h2>
+          <p class="small">Select an event on the left.</p>
+        `;
+        return;
+      }
+
+      const dateStr = event.date ? new Date(event.date).toLocaleString() : "No date";
+      const resp = state.responses[event.id] || {};
+
+      const yesCount = Object.values(resp).filter(v => v === "YES").length;
+      const noCount = Object.values(resp).filter(v => v === "NO").length;
+      const maybeCount = Object.values(resp).filter(v => v === "MAYBE").length;
+
+      let playersHtml = "";
+      if (state.players.length === 0) {
+        playersHtml = "<p class='small'>Add players on the left to track their availability.</p>";
+      } else {
+        playersHtml = state.players.map(p => {
+          const status = resp[p.id] || "";
+          return `
+            <div class="player-row">
+              <div class="player-name">${p.name}</div>
+              <div class="small">${status || "No response"}</div>
+              <div class="availability-buttons">
+                <button data-player="${p.id}" data-status="YES">✅</button>
+                <button data-player="${p.id}" data-status="NO">❌</button>
+                <button data-player="${p.id}" data-status="MAYBE">❓</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      container.innerHTML = `
+        <h2>${event.title || "Untitled event"}</h2>
+        <p class="small">${dateStr} @ ${event.location || ""}</p>
+        <div class="summary">
+          <strong>Summary:</strong>
+          <span class="pill yes">✅ ${yesCount} in</span>
+          <span class="pill no">❌ ${noCount} out</span>
+          <span class="pill maybe">❓ ${maybeCount} maybe</span>
+        </div>
+        <h3>Players</h3>
+        <div class="players-list">
+          ${playersHtml}
+        </div>
+      `;
+
+      container.querySelectorAll(".availability-buttons button").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const playerId = btn.getAttribute("data-player");
+          const status = btn.getAttribute("data-status");
+          if (!state.responses[event.id]) state.responses[event.id] = {};
+          state.responses[event.id][playerId] = status;
+          saveState();
+          render();
+        });
+      });
+    }
+
+    // Event handlers
+    document.getElementById("add-event-btn").addEventListener("click", () => {
+      const title = document.getElementById("event-title").value.trim();
+      const date = document.getElementById("event-date").value;
+      const location = document.getElementById("event-location").value.trim();
+      if (!title) {
+        alert("Please enter a title for the event");
+        return;
+      }
+      const event = { id: uid(), title, date, location };
+      state.events.push(event);
+      state.selectedEventId = event.id;
+      document.getElementById("event-title").value = "";
+      document.getElementById("event-date").value = "";
+      document.getElementById("event-location").value = "";
+      saveState();
+      render();
+    });
+
+    document.getElementById("add-player-btn").addEventListener("click", () => {
+      const name = document.getElementById("player-name").value.trim();
+      if (!name) {
+        alert("Please enter a player name");
+        return;
+      }
+      state.players.push({ id: uid(), name });
+      document.getElementById("player-name").value = "";
+      saveState();
+      render();
+    });
+
+    // Init
+    loadState();
+    render();
+  </script>
+</body>
+</html>
